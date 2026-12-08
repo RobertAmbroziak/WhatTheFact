@@ -1,0 +1,51 @@
+name: whatthefact
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: whatthefact
+      POSTGRES_USER: whatthefact
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/mikrus/.env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U whatthefact -d whatthefact"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    logging: *default-logging
+
+  app:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      Database__Provider: PostgreSql
+      Database__MigrateOnStartup: "true"
+      ConnectionStrings__WhatTheFact: "Host=postgres;Port=5432;Database=whatthefact;Username=whatthefact;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/mikrus/.env}"
+      Cors__AllowedOrigins__0: ${FRONTEND_ORIGIN:?Set FRONTEND_ORIGIN in deploy/mikrus/.env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *default-logging
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in deploy/mikrus/.env}
+    depends_on:
+      - app
+    logging: *default-logging
+
+volumes:
+  postgres-data:

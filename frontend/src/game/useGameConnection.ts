@@ -2,6 +2,7 @@ import { HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel } fro
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorKey } from '../i18n'
 import type { RoomSnapshot } from '../api/types'
+import { API_BASE_URL } from '../api/http'
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'disconnected'
 
@@ -32,7 +33,7 @@ export function useGameConnection(attach: AttachFn | null) {
     if (!enabled) return
     let disposed = false
     const connection = new HubConnectionBuilder()
-      .withUrl('/hubs/game')
+      .withUrl(`${API_BASE_URL}/hubs/game`, { withCredentials: true })
       .withAutomaticReconnect({ nextRetryDelayInMilliseconds: (ctx) => Math.min(1000 * 2 ** ctx.previousRetryCount, 5000) })
       .configureLogging(LogLevel.Warning)
       .build()

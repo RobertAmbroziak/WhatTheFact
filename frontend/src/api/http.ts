@@ -1,9 +1,14 @@
 import type { CatalogCategory, CurrentUser, GameHistoryItem, PlayerStats } from './types'
 
+/** Empty in local development (Vite proxies /api and /hubs), absolute in production. */
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
+
+export const apiUrl = (path: string) => `${API_BASE_URL}${path}`
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
-  const response = await fetch(url, {
+  const response = await fetch(apiUrl(url), {
     method,
-    credentials: 'same-origin',
+    credentials: 'include',
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })

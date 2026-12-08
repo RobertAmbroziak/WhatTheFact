@@ -20,6 +20,13 @@ builder.Services.AddAuthentication(SessionCookieAuthenticationHandler.SchemeName
     .AddScheme<AuthenticationSchemeOptions, SessionCookieAuthenticationHandler>(SessionCookieAuthenticationHandler.SchemeName, _ => { });
 builder.Services.AddAuthorization();
 
+var frontendOrigins = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+if (frontendOrigins.Length > 0)
+{
+    builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
+        policy.WithOrigins(frontendOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
+}
+
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -58,6 +65,8 @@ app.UseExceptionHandler();
 // The built React app (frontend/dist) is copied to wwwroot in the Docker image.
 app.UseDefaultFiles();
 app.UseStaticFiles();
+if (frontendOrigins.Length > 0)
+    app.UseCors("Frontend");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
