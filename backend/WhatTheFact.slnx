@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WhatTheFact.Api/WhatTheFact.Api.csproj" />
+    <Project Path="src/WhatTheFact.Data.Migrations.PostgreSql/WhatTheFact.Data.Migrations.PostgreSql.csproj" />
+    <Project Path="src/WhatTheFact.Data/WhatTheFact.Data.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WhatTheFact.Tests/WhatTheFact.Tests.csproj" />
+  </Folder>
+</Solution>

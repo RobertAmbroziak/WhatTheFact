@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <UserSecretsId>whatthefact-api</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\WhatTheFact.Data\WhatTheFact.Data.csproj" />
+    <ProjectReference Include="..\WhatTheFact.Data.Migrations.PostgreSql\WhatTheFact.Data.Migrations.PostgreSql.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="WhatTheFact.Tests" />
+  </ItemGroup>
+</Project>

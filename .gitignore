@@ -1,0 +1,20 @@
+# .NET
+bin/
+obj/
+.vs/
+*.user
+*.suo
+logs/
+TestResults/
+
+# Node
+node_modules/
+dist/
+*.local
+
+# Misc
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
