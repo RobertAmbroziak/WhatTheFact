@@ -19,7 +19,12 @@ public sealed class GameRoom(string code, DateTimeOffset createdAtUtc, string? l
     private readonly HashSet<string> _hostConnections = [];
     private List<GameQuestion> _questions = [];
     private DateTimeOffset? _questionEndsAtUtc;
+    private DateTimeOffset? _autoAdvanceAtUtc;
+    private DateTimeOffset? _pausedAtUtc;
+    private int _pausedRemainingMs;
     private Dictionary<Guid, int>? _answerCounts;
+    private readonly Dictionary<int, Dictionary<Guid, bool>> _questionPoints = [];
+    private int? _lastRevealedQuestionIndex;
 
     public object Sync { get; } = new();
     public string Code { get; } = code;
@@ -31,6 +36,7 @@ public sealed class GameRoom(string code, DateTimeOffset createdAtUtc, string? l
     public string? SelectionTitle { get; private set; }
     public Guid? AdminPlayerId { get; private set; }
     public int CurrentIndex { get; private set; } = -1;
+    public bool IsPaused => _pausedAtUtc is not null;
     /// <summary>New for every started game; the key of its row in the game history.</summary>
     public Guid GameId { get; private set; }
     public DateTimeOffset? GameStartedAtUtc { get; private set; }
@@ -144,6 +150,8 @@ public sealed class GameRoom(string code, DateTimeOffset createdAtUtc, string? l
         if (!_players.Any(p => !p.IsSpectator)) throw new GameException(GameErrors.NoPlayers);
         _audience = [.. _players.Select(p => p.UserId)];
         _questions = [.. questions];
+        _questionPoints.Clear();
+        _lastRevealedQuestionIndex = null;
         GameId = Guid.NewGuid();
         GameStartedAtUtc = now;
         GameFinishedAtUtc = null;
@@ -173,6 +181,42 @@ public sealed class GameRoom(string code, DateTimeOffset createdAtUtc, string? l
         }
     }
 
+    public bool TogglePause(long adminUserId, DateTimeOffset now)
+    {
+        RequireAdmin(adminUserId);
+        if (Phase is not (GamePhase.Question or GamePhase.Reveal)) throw new GameException(GameErrors.InvalidPhase);
+        if (_pausedAtUtc is not null)
+        {
+            if (Phase == GamePhase.Question) _questionEndsAtUtc = now + TimeSpan.FromMilliseconds(_pausedRemainingMs);
+            else _autoAdvanceAtUtc = now + TimeSpan.FromMilliseconds(_pausedRemainingMs);
+            _pausedAtUtc = null;
+            Touch(now);
+            return false;
+        }
+
+        _pausedAtUtc = now;
+        var dueAt = Phase == GamePhase.Question ? _questionEndsAtUtc : _autoAdvanceAtUtc;
+        _pausedRemainingMs = Math.Max(0, (int)((dueAt ?? now) - now).TotalMilliseconds);
+        Touch(now);
+        return true;
+    }
+
+    /// <summary>Changes a player's point for the latest revealed question.</summary>
+    public void SetQuestionPoint(long adminUserId, Guid playerId, int questionIndex, bool correct, DateTimeOffset now)
+    {
+        RequireAdmin(adminUserId);
+        if (Phase is GamePhase.Lobby or GamePhase.Finished || questionIndex != _lastRevealedQuestionIndex ||
+            !_questionPoints.TryGetValue(questionIndex, out var questionPoints))
+            throw new GameException(GameErrors.InvalidPhase);
+        var player = PlayerById(playerId);
+        if (player.IsSpectator) throw new GameException(GameErrors.InvalidPhase);
+        var hadPoint = questionPoints.GetValueOrDefault(playerId);
+        if (hadPoint != correct) player.Score = Math.Max(0, player.Score + (correct ? 1 : -1));
+        questionPoints[playerId] = correct;
+        if (Phase == GamePhase.Reveal && questionIndex == CurrentIndex) player.LastAnswerCorrect = correct;
+        Touch(now);
+    }
+
     public void EndGame(long adminUserId, DateTimeOffset now)
     {
         RequireAdmin(adminUserId);
@@ -188,7 +232,11 @@ public sealed class GameRoom(string code, DateTimeOffset createdAtUtc, string? l
         Phase = GamePhase.Lobby;
         CurrentIndex = -1;
         _questions = [];
+        _questionPoints.Clear();
+        _lastRevealedQuestionIndex = null;
         _questionEndsAtUtc = null;
+        _autoAdvanceAtUtc = null;
+        _pausedAtUtc = null;
         _answerCounts = null;
         foreach (var p in _players)
         {
@@ -203,6 +251,7 @@ public sealed class GameRoom(string code, DateTimeOffset createdAtUtc, string? l
     public void SetScore(long adminUserId, Guid playerId, int score, DateTimeOffset now)
     {
         RequireAdmin(adminUserId);
+        if (Phase is GamePhase.Question or GamePhase.Reveal) throw new GameException(GameErrors.InvalidPhase);
         PlayerById(playerId).Score = Math.Max(0, score);
         Touch(now);
     }
@@ -243,6 +292,7 @@ public sealed class GameRoom(string code, DateTimeOffset createdAtUtc, string? l
     {
         var player = PlayerByUser(userId);
         if (player.IsSpectator) throw new GameException(GameErrors.Spectator);
+        if (IsPaused) throw new GameException(GameErrors.TooLate);
         if (Phase != GamePhase.Question || questionIndex != CurrentIndex) throw new GameException(GameErrors.TooLate);
         if (_questionEndsAtUtc is { } ends && now > ends + AnswerGrace) throw new GameException(GameErrors.TooLate);
         if (player.CurrentAnswerId is not null) throw new GameException(GameErrors.AlreadyAnswered);
@@ -258,9 +308,15 @@ public sealed class GameRoom(string code, DateTimeOffset createdAtUtc, string? l
     public bool Tick(DateTimeOffset now)
     {
         var changed = false;
-        if (Phase == GamePhase.Question && _questionEndsAtUtc is { } ends && now >= ends)
+        if (_pausedAtUtc is null && Phase == GamePhase.Question && _questionEndsAtUtc is { } ends && now >= ends)
         {
             Reveal(now);
+            changed = true;
+        }
+        else if (_pausedAtUtc is null && Phase == GamePhase.Reveal && _autoAdvanceAtUtc is { } advanceAt && now >= advanceAt)
+        {
+            if (CurrentIndex + 1 < _questions.Count) BeginQuestion(CurrentIndex + 1, now);
+            else Finish(now);
             changed = true;
         }
         var admin = _players.FirstOrDefault(p => p.Id == AdminPlayerId);
@@ -287,7 +343,9 @@ public sealed class GameRoom(string code, DateTimeOffset createdAtUtc, string? l
         if (question is not null && Phase is GamePhase.Question or GamePhase.Reveal)
         {
             var hideContent = !isHost && !Settings.ShowQuestionOnPlayers;
-            var remaining = Phase == GamePhase.Question && _questionEndsAtUtc is { } e && e > now ? e - now : TimeSpan.Zero;
+            var remaining = Phase == GamePhase.Question
+                ? TimeSpan.FromMilliseconds(IsPaused ? _pausedRemainingMs : Math.Max(0, (int)((_questionEndsAtUtc ?? now) - now).TotalMilliseconds))
+                : TimeSpan.Zero;
             questionDto = new QuestionDto(
                 CurrentIndex, _questions.Count,
                 hideContent ? null : question.Text,
@@ -296,7 +354,7 @@ public sealed class GameRoom(string code, DateTimeOffset createdAtUtc, string? l
                 [.. question.Answers.Select(a => new AnswerDto(a.Id,
                     hideContent || (question.Type == QuestionType.ImageAnswers && !reveal) ? null : a.Text,
                     hideContent ? null : a.ImageUrl))],
-                Phase == GamePhase.Question ? _questionEndsAtUtc : null,
+                Phase == GamePhase.Question && !IsPaused ? _questionEndsAtUtc : null,
                 (int)remaining.TotalMilliseconds,
                 Settings.TimeLimitSeconds,
                 reveal ? question.CorrectAnswerId : null,
@@ -308,17 +366,21 @@ public sealed class GameRoom(string code, DateTimeOffset createdAtUtc, string? l
 
         // Hidden ranking: during the game nobody (not the TV, not the admin) sees how the others are doing.
         var hideStandings = !Settings.ShowRanking && Phase is GamePhase.Question or GamePhase.Reveal;
+        var viewerIsAdmin = !isHost && viewer!.Id == AdminPlayerId;
         var players = _players
             .Select(p =>
             {
                 var visible = !hideStandings || (!isHost && p.Id == viewer!.Id);
+                bool? lastQuestionPoint = viewerIsAdmin && _lastRevealedQuestionIndex is { } lastIndex &&
+                    _questionPoints.TryGetValue(lastIndex, out var points) && points.TryGetValue(p.Id, out var earned)
+                        ? earned : null;
                 return new PlayerDto(p.Id, p.Name, visible ? p.Score : null, p.Id == AdminPlayerId, p.IsConnected, p.IsSpectator,
                     Phase == GamePhase.Question && p.CurrentAnswerId is not null,
-                    Phase == GamePhase.Reveal && visible ? p.LastAnswerCorrect : null);
+                    Phase == GamePhase.Reveal && (visible || viewerIsAdmin) ? p.LastAnswerCorrect : null,
+                    lastQuestionPoint);
             })
             .ToList();
 
-        var viewerIsAdmin = !isHost && viewer!.Id == AdminPlayerId;
         var viewerDto = isHost
             ? new ViewerDto(ViewerRole.Host, null, false, false, null)
             : new ViewerDto(ViewerRole.Player, viewer!.Id, viewerIsAdmin, viewer.IsSpectator,
@@ -327,7 +389,8 @@ public sealed class GameRoom(string code, DateTimeOffset createdAtUtc, string? l
         // Only the admin manages bans; nobody else needs the list.
         IReadOnlyList<BannedDto> banned = viewerIsAdmin ? [.. _bans.Select(b => new BannedDto(b.Id, b.Name))] : [];
 
-        return new RoomSnapshot(Code, Phase, now, Settings, SelectionTitle, players, questionDto, viewerDto,
+        return new RoomSnapshot(Code, Phase, now, Settings, SelectionTitle, players, questionDto, viewerDto, IsPaused,
+            viewerIsAdmin ? _lastRevealedQuestionIndex : null,
             AnsweredCount: ActivePlayers.Count(p => p.CurrentAnswerId is not null),
             ActivePlayerCount: ActivePlayers.Count(),
             Banned: banned);
@@ -362,6 +425,8 @@ public sealed class GameRoom(string code, DateTimeOffset createdAtUtc, string? l
         CurrentIndex = index;
         Phase = GamePhase.Question;
         _answerCounts = null;
+        _autoAdvanceAtUtc = null;
+        _pausedAtUtc = null;
         foreach (var p in _players)
         {
             p.CurrentAnswerId = null;
@@ -376,15 +441,20 @@ public sealed class GameRoom(string code, DateTimeOffset createdAtUtc, string? l
         var question = CurrentQuestion!;
         var correct = question.CorrectAnswerId;
         _answerCounts = question.Answers.ToDictionary(a => a.Id, _ => 0);
+        var questionPoints = new Dictionary<Guid, bool>();
         foreach (var p in _players.Where(p => !p.IsSpectator))
         {
             if (p.CurrentAnswerId is { } answer && _answerCounts.ContainsKey(answer)) _answerCounts[answer]++;
             p.LastAnswerCorrect = p.CurrentAnswerId == correct;
             // Scoring: 1 point per correct answer, 0 when wrong or out of time.
             if (p.LastAnswerCorrect == true) p.Score += 1;
+            questionPoints[p.Id] = p.LastAnswerCorrect == true;
         }
+        _questionPoints[CurrentIndex] = questionPoints;
+        _lastRevealedQuestionIndex = CurrentIndex;
         Phase = GamePhase.Reveal;
         _questionEndsAtUtc = null;
+        _autoAdvanceAtUtc = now + TimeSpan.FromSeconds(Settings.AutoAdvanceDelaySeconds);
         Touch(now);
     }
 
@@ -392,6 +462,9 @@ public sealed class GameRoom(string code, DateTimeOffset createdAtUtc, string? l
     {
         Phase = GamePhase.Finished;
         GameFinishedAtUtc = now;
+        _autoAdvanceAtUtc = null;
+        _questionEndsAtUtc = null;
+        _pausedAtUtc = null;
         Touch(now);
     }
 

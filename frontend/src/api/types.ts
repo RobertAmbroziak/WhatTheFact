@@ -20,6 +20,8 @@ export interface GameSettings {
   showQuestionOnPlayers: boolean
   /** Ranking after every question; off = everyone sees only their own points until the results. */
   showRanking: boolean
+  /** Seconds to show the answer before advancing automatically. */
+  autoAdvanceDelaySeconds: number
   /** Room UI language ('pl' | 'en'), set by the admin. */
   language: string
 }
@@ -34,6 +36,8 @@ export interface PlayerDto {
   isSpectator: boolean
   hasAnswered: boolean
   lastAnswerCorrect: boolean | null
+  /** Whether this player earned the point on the latest revealed question; admin only. */
+  lastQuestionPoint: boolean | null
 }
 
 export interface AnswerDto {
@@ -91,8 +95,10 @@ export interface RoomSnapshot {
   viewer: ViewerDto
   answeredCount: number
   activePlayerCount: number
+  lastRevealedQuestionIndex: number | null
   /** Banned players; only the admin's snapshot lists them. */
   banned: { id: string; name: string }[]
+  isPaused: boolean
 }
 
 export interface CatalogTag {

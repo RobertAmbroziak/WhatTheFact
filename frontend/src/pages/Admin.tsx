@@ -20,7 +20,7 @@ interface Props {
 
 type Selection = Pick<GameSettings, 'categoryIds' | 'tagIds'>
 
-/** Questions with a level in [min, max], from counts indexed level − 1. */
+/** Questions with a level in [min, max], from counts indexed level - 1. */
 const inRange = (levelCounts: number[], min: number, max: number) =>
   levelCounts.slice(min - 1, max).reduce((sum, n) => sum + n, 0)
 
@@ -84,13 +84,13 @@ export function AdminLobby({ snapshot, game }: Props) {
       <span className="admin-lobby__label">{t('admin.whatToPlay')}</span>
       <button type="button" className="selection-card" onClick={() => setPickerOpen(true)}>
         <span className="selection-card__icon" aria-hidden>
-          {nothingSelected ? '🌐' : '🎯'}
+          {nothingSelected ? '\u{1F310}' : '\u{1F3AF}'}
         </span>
         <span className="selection-card__text">
-          <b>{nothingSelected ? t('admin.allCategories') : (snapshot.selectionTitle ?? '…')}</b>
+          <b>{nothingSelected ? t('admin.allCategories') : (snapshot.selectionTitle ?? '\u2026')}</b>
           <small>{nothingSelected ? t('admin.allCategoriesHint') : t('admin.selectedHint')}</small>
         </span>
-        <span className="selection-card__change">{t('admin.change')} ›</span>
+        <span className="selection-card__change">{t('admin.change')} {'\u2192'}</span>
       </button>
 
       <div className="field-row">
@@ -138,6 +138,13 @@ export function AdminLobby({ snapshot, game }: Props) {
           </select>
         </label>
       </div>
+
+      <label className="field">
+        <span>{t('admin.autoAdvanceDelay')}</span>
+        <select value={settings.autoAdvanceDelaySeconds} onChange={(e) => update({ autoAdvanceDelaySeconds: Number(e.target.value) })}>
+          {[0, 1, 2, 3, 5, 10].map((n) => <option key={n} value={n}>{t('admin.seconds', { count: n })}</option>)}
+        </select>
+      </label>
 
       {pool !== null && (
         <p className={`pool-info ${pool < settings.questionCount ? 'pool-info--short' : ''}`}>
@@ -278,7 +285,7 @@ function CategoryPicker({
           setTags(new Set())
         }}
       >
-        <span aria-hidden>🌐</span>
+        <span aria-hidden>{'\u{1F310}'}</span>
         <span className="tree__leaf-text">
           <b>{t('admin.allCategories')}</b>
           <small>{t('admin.questionsCount', { count: poolSize(catalog, { categoryIds: [], tagIds: [] }, min, max) })}</small>
@@ -314,7 +321,7 @@ function CategoryPicker({
                 <button type="button" className="tree__category-text" aria-expanded={expanded} onClick={() => toggleOpen(c.id)}>
                   <b>
                     <span className="tree__chevron" aria-hidden>
-                      {expanded ? '▾' : '▸'}
+                      {expanded ? '\u25BE' : '\u25B8'}
                     </span>{' '}
                     {c.name}
                   </b>
@@ -356,30 +363,28 @@ function CategoryPicker({
 /** Admin's control bar during the game. */
 export function AdminControls({ snapshot, game }: Props) {
   const { t } = useTranslation()
-  const question = snapshot.question
-  const isLast = question ? question.index + 1 >= question.total : false
 
   return (
     <section className="admin-controls">
       {snapshot.phase !== 'Finished' && (
         <>
-          <button type="button" className="ctrl-btn ctrl-btn--go" onClick={() => void game.invoke('NextQuestion')}>
-            <b>{snapshot.phase === 'Question' ? '👁' : '⏭'}</b>
-            {snapshot.phase === 'Question' ? t('admin.reveal') : isLast ? t('admin.results') : t('admin.next')}
+          <button type="button" className={`ctrl-btn ${snapshot.isPaused ? 'ctrl-btn--go' : ''}`} onClick={() => void game.invoke('TogglePause')}>
+            <b>{snapshot.isPaused ? '\u25B6' : '\u23F8'}</b>
+            {snapshot.isPaused ? t('admin.resume') : t('admin.pause')}
           </button>
           <button
             type="button"
             className="ctrl-btn ctrl-btn--danger"
             onClick={() => window.confirm(t('admin.confirmEnd')) && void game.invoke('EndGame')}
           >
-            <b>■</b>
+            <b>{'\u25A0'}</b>
             {t('admin.end')}
           </button>
         </>
       )}
       {snapshot.phase === 'Finished' && (
         <button type="button" className="ctrl-btn ctrl-btn--go ctrl-btn--wide" onClick={() => void game.invoke('BackToLobby')}>
-          <b>↺</b>
+          <b>{'\u21B6'}</b>
           {t('admin.backToLobby')}
         </button>
       )}
@@ -395,12 +400,12 @@ function PlayersAdminButton({ snapshot, game, variant }: Props & { variant?: 'ct
     <>
       {variant === 'ctrl' ? (
         <button type="button" className="ctrl-btn" onClick={() => setOpen(true)}>
-          <b>☰</b>
+          <b>{'\u{1F465}'}</b>
           {t('admin.players')}
         </button>
       ) : (
         <button type="button" className="btn btn--ghost" onClick={() => setOpen(true)}>
-          ☰ {t('admin.players')}
+          {'\u{1F465}'} {t('admin.players')}
         </button>
       )}
       {open && <PlayersAdmin snapshot={snapshot} game={game} onClose={() => setOpen(false)} />}
@@ -411,13 +416,33 @@ function PlayersAdminButton({ snapshot, game, variant }: Props & { variant?: 'ct
 /** Edit scores, hand over admin rights, ban and unban players. */
 function PlayersAdmin({ snapshot, game, onClose }: Props & { onClose: () => void }) {
   const { t } = useTranslation()
+  const questionIndex = snapshot.lastRevealedQuestionIndex
   return (
     <Sheet title={t('admin.players')} onClose={onClose}>
+      {(snapshot.phase === 'Question' || snapshot.phase === 'Reveal') && snapshot.lastRevealedQuestionIndex !== null && (
+        <section className="players-admin__question-points">
+          <h4>{t('admin.questionPoints', { index: questionIndex! + 1 })}</h4>
+          {snapshot.players.filter((p) => !p.isSpectator).map((player) => (
+            <div className="admin-controls__correction" key={`q${questionIndex}:${player.id}`}>
+              <span>{player.name}</span>
+              <button type="button" className="btn btn--ghost" disabled={player.lastQuestionPoint === true}
+                onClick={() => void game.invoke('SetQuestionPoint', player.id, questionIndex, true)}>
+                {t('admin.setOne')}
+              </button>
+              <button type="button" className="btn btn--ghost" disabled={player.lastQuestionPoint === false}
+                onClick={() => void game.invoke('SetQuestionPoint', player.id, questionIndex, false)}>
+                {t('admin.setZero')}
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
       <ul className="players-admin">
         {snapshot.players.map((p) => (
           <PlayerAdminRow
             key={`${p.id}:${p.score}`}
             player={p}
+            allowScoreEdit={snapshot.phase === 'Finished'}
             isMe={p.id === snapshot.viewer.playerId}
             game={game}
             onTransfer={onClose}
@@ -430,9 +455,9 @@ function PlayersAdmin({ snapshot, game, onClose }: Props & { onClose: () => void
           <ul className="players-admin">
             {snapshot.banned.map((b) => (
               <li key={b.id} className="players-admin__row players-admin__row--banned">
-                <span className="players-admin__name">🚫 {b.name}</span>
+                <span className="players-admin__name">{'\u{1F6AB}'} {b.name}</span>
                 <button type="button" className="btn btn--small" onClick={() => void game.invoke('UnbanPlayer', b.id)}>
-                  ↺ {t('admin.unban')}
+                  {'\u21BA'} {t('admin.unban')}
                 </button>
               </li>
             ))}
@@ -445,11 +470,13 @@ function PlayersAdmin({ snapshot, game, onClose }: Props & { onClose: () => void
 
 function PlayerAdminRow({
   player,
+  allowScoreEdit,
   isMe,
   game,
   onTransfer,
 }: {
   player: PlayerDto
+  allowScoreEdit: boolean
   isMe: boolean
   game: GameConnection
   onTransfer: () => void
@@ -462,12 +489,12 @@ function PlayerAdminRow({
   return (
     <li className="players-admin__row">
       <span className="players-admin__name">
-        {player.isAdmin && <span className="crown">♛ </span>}
+        {player.isAdmin && <span className="crown">{'\u{1F451}'} </span>}
         {player.name}
         {!player.isConnected && <span className="tag">{t('game.offline')}</span>}
       </span>
       {/* Hidden ranking: the admin does not see the others' points during the game either. */}
-      {player.score !== null && (
+      {allowScoreEdit && player.score !== null && (
         <span className="players-admin__score">
           <input
             type="number"
@@ -500,7 +527,7 @@ function PlayerAdminRow({
                 onTransfer()
             }}
           >
-            ♛ {t('admin.makeAdmin')}
+            {'\u{1F451}'} {t('admin.makeAdmin')}
           </button>
           <button
             type="button"
@@ -509,7 +536,7 @@ function PlayerAdminRow({
               window.confirm(t('admin.confirmBan', { name: player.name })) && void game.invoke('BanPlayer', player.id)
             }
           >
-            🚫 {t('admin.ban')}
+            {'\u{1F6AB}'} {t('admin.ban')}
           </button>
         </span>
       )}
