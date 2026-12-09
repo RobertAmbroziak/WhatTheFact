@@ -25,7 +25,8 @@ public sealed record GameSettings(
     /// Show the ranking after every question (TV and phones). Off by default: during the game everyone
     /// sees only their own points, the admin included; the standings appear with the results.
     /// </summary>
-    bool ShowRanking = false)
+    bool ShowRanking = false,
+    int AutoAdvanceDelaySeconds = 2)
 {
     public const string DefaultLanguage = "pl";
     /// <summary>UI languages the room can switch to (the frontend has a translation for each).</summary>
@@ -50,6 +51,7 @@ public sealed record GameSettings(
             LevelMin = Math.Min(min, max),
             LevelMax = Math.Max(min, max),
             TimeLimitSeconds = Math.Clamp(TimeLimitSeconds, MinTime, MaxTime),
+            AutoAdvanceDelaySeconds = Math.Clamp(AutoAdvanceDelaySeconds, 0, 30),
             Language = NormalizeLanguage(Language),
         };
     }

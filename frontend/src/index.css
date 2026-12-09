@@ -358,6 +358,11 @@ button.tree__category-text { background: none; border: 0; padding: 0; color: inh
 .ctrl-btn--go { --c: var(--yellow); color: rgb(var(--yellow)); border-color: rgb(var(--yellow)); box-shadow: 0 0 12px rgb(var(--yellow) / .55); }
 .ctrl-btn--danger { --c: var(--red); color: rgb(var(--red)); }
 .ctrl-btn--wide { grid-column: span 3; }
+.admin-controls__corrections { grid-column: 1 / -1; display: flex; flex-direction: column; gap: .4rem; max-height: 32vh; overflow: auto; }
+.admin-controls__corrections > strong { color: rgb(var(--yellow)); font-size: .85rem; }
+.admin-controls__correction { display: flex; align-items: center; gap: .35rem; padding: .3rem .45rem; border-radius: 10px; background: #ffffff0d; }
+.admin-controls__correction > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.admin-controls__correction .btn { padding: .35rem .5rem; font-size: .75rem; }
 
 .modal {
   position: fixed; inset: 0; background: #03000fd9; display: flex; align-items: flex-start; justify-content: center; z-index: 80;
@@ -381,6 +386,8 @@ button.tree__category-text { background: none; border: 0; padding: 0; color: inh
 .players-admin__score { display: flex; gap: .4rem; align-items: center; }
 .players-admin__score input { width: 5rem; background: #0b0326; border: 2px solid rgb(var(--violet) / .45); border-radius: 10px; padding: .45rem; }
 .players-admin__actions { display: flex; gap: .4rem; margin-left: auto; }
+.players-admin__question-points { display: flex; flex-direction: column; gap: .4rem; padding: .65rem; margin: .5rem 0 1rem; border: 1px solid rgb(var(--yellow) / .45); border-radius: 12px; }
+.players-admin__question-points h4 { margin: 0 0 .25rem; color: rgb(var(--yellow)); }
 
 /* ---------- player chips & scoreboard ---------- */
 .player-chips { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .6em; }

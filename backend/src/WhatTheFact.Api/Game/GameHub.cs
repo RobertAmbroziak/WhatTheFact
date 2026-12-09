@@ -114,6 +114,10 @@ public sealed class GameHub(RoomRegistry rooms, GameNotifier notifier, IServiceS
         if (started) await RecordCurrentQuestionAsync(room);
     }
 
+    public Task TogglePause() => Mutate(r => r.TogglePause(UserId, Now));
+    public Task SetQuestionPoint(Guid playerId, int questionIndex, bool correct)
+        => MutateAndSave(r => r.SetQuestionPoint(UserId, playerId, questionIndex, correct, Now));
+
     public async Task SetLanguage(string language)
     {
         var room = CurrentRoom();

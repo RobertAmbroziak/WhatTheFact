@@ -11,6 +11,8 @@ public sealed record RoomSnapshot(
     IReadOnlyList<PlayerDto> Players,
     QuestionDto? Question,
     ViewerDto Viewer,
+    bool IsPaused,
+    int? LastRevealedQuestionIndex,
     int AnsweredCount,
     int ActivePlayerCount,
     IReadOnlyList<BannedDto> Banned);
@@ -24,7 +26,7 @@ public sealed record BannedDto(Guid Id, string Name);
 /// </summary>
 public sealed record PlayerDto(
     Guid Id, string Name, int? Score, bool IsAdmin, bool IsConnected, bool IsSpectator,
-    bool HasAnswered, bool? LastAnswerCorrect);
+    bool HasAnswered, bool? LastAnswerCorrect, bool? LastQuestionPoint);
 
 public sealed record QuestionDto(
     int Index, int Total, string? Text, string? ImageUrl, IReadOnlyList<AnswerDto> Answers,
