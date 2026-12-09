@@ -376,7 +376,7 @@ public sealed class GameRoom(string code, DateTimeOffset createdAtUtc, string? l
                         ? earned : null;
                 return new PlayerDto(p.Id, p.Name, visible ? p.Score : null, p.Id == AdminPlayerId, p.IsConnected, p.IsSpectator,
                     Phase == GamePhase.Question && p.CurrentAnswerId is not null,
-                    Phase == GamePhase.Reveal && (visible || viewerIsAdmin) ? p.LastAnswerCorrect : null,
+                    Phase == GamePhase.Reveal && visible ? p.LastAnswerCorrect : null,
                     lastQuestionPoint);
             })
             .ToList();
